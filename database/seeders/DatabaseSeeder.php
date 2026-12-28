@@ -17,11 +17,12 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        $user = User::firstOrCreate(
-            ['email' => 'trader@AbayFx.local'],
+        $user = User::updateOrCreate(
+            ['username' => 'abayfx'],
             [
-                'name' => 'Trader Lokal',
-                'password' => Hash::make('password'),
+                'name' => 'AbayFx Trader',
+                'email' => 'admin@abayfx.local',
+                'password' => Hash::make('AbayFx2026!'),
             ]
         );
 

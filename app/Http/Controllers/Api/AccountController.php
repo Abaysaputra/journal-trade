@@ -26,13 +26,16 @@ class AccountController extends Controller
     /**
      * Initial bootstrap payload for React app: accounts, instruments, setups, Exness rules.
      */
-    public function bootstrap(): JsonResponse
+    public function bootstrap(Request $request): JsonResponse
     {
-        $accounts = $this->ensureDefaultAccountAndFetch();
+        $user = $request->user();
+        $accounts = $this->ensureDefaultAccountAndFetch($user);
         $instruments = Instrument::orderByRaw("FIELD(category, 'GOLD_METALS', 'INDICES', 'CRYPTO', 'FOREX_MAJOR', 'FOREX_CROSS', 'CUSTOM')")
             ->orderBy('id')
             ->get();
-        $setups = TradeSetup::orderBy('id')->get();
+        $setups = TradeSetup::where(function ($q) use ($user) {
+            $q->whereNull('user_id')->orWhere('user_id', $user->id);
+        })->orderBy('id')->get();
 
         return response()->json([
             'accounts' => $accounts,
@@ -42,10 +45,10 @@ class AccountController extends Controller
         ]);
     }
 
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
         return response()->json([
-            'accounts' => $this->ensureDefaultAccountAndFetch(),
+            'accounts' => $this->ensureDefaultAccountAndFetch($request->user()),
         ]);
     }
 
@@ -64,7 +67,7 @@ class AccountController extends Controller
             'max_daily_loss_amount' => ['nullable', 'numeric', 'min:0'],
         ]);
 
-        $user = $this->getDefaultUser();
+        $user = $request->user();
         $rule = $this->exness->getRule($validated['account_type']);
 
         $currency = $validated['currency'] ?? $rule['default_currency'];
@@ -96,6 +99,7 @@ class AccountController extends Controller
 
     public function update(Request $request, TradingAccount $account): JsonResponse
     {
+        abort_unless($account->user_id === $request->user()->id, 403);
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'broker' => ['nullable', 'string', 'max:120'],
@@ -135,9 +139,10 @@ class AccountController extends Controller
         ]);
     }
 
-    public function destroy(TradingAccount $account): JsonResponse
+    public function destroy(Request $request, TradingAccount $account): JsonResponse
     {
-        if (TradingAccount::count() <= 1) {
+        abort_unless($account->user_id === $request->user()->id, 403);
+        if (TradingAccount::where('user_id', $request->user()->id)->count() <= 1) {
             return response()->json([
                 'message' => 'Minimal harus ada 1 portofolio aktif.',
             ], 422);
@@ -149,8 +154,9 @@ class AccountController extends Controller
         return response()->json(['deleted' => true]);
     }
 
-    public function seedDemo(TradingAccount $account): JsonResponse
+    public function seedDemo(Request $request, TradingAccount $account): JsonResponse
     {
+        abort_unless($account->user_id === $request->user()->id, 403);
         $this->deleteAccountScreenshots($account);
         $account->trades()->delete();
         $account->dailyJournals()->delete();
@@ -172,8 +178,9 @@ class AccountController extends Controller
         ]);
     }
 
-    public function wipeTrades(TradingAccount $account): JsonResponse
+    public function wipeTrades(Request $request, TradingAccount $account): JsonResponse
     {
+        abort_unless($account->user_id === $request->user()->id, 403);
         $this->deleteAccountScreenshots($account);
         $account->trades()->delete();
         $account->dailyJournals()->delete();
@@ -196,18 +203,9 @@ class AccountController extends Controller
         }
     }
 
-    private function getDefaultUser(): User
+    private function ensureDefaultAccountAndFetch(User $user): array
     {
-        return User::firstOrCreate(
-            ['email' => 'trader@deltafx.local'],
-            ['name' => 'Trader Lokal', 'password' => Hash::make('password')]
-        );
-    }
-
-    private function ensureDefaultAccountAndFetch(): array
-    {
-        if (TradingAccount::count() === 0) {
-            $user = $this->getDefaultUser();
+        if (TradingAccount::where('user_id', $user->id)->count() === 0) {
             TradingAccount::create([
                 'user_id' => $user->id,
                 'name' => 'Exness Standard — Forex & Gold',
@@ -221,7 +219,8 @@ class AccountController extends Controller
             ]);
         }
 
-        return TradingAccount::orderBy('id')
+        return TradingAccount::where('user_id', $user->id)
+            ->orderBy('id')
             ->get()
             ->map(fn (TradingAccount $acc) => $this->formatAccountSummary($acc))
             ->values()

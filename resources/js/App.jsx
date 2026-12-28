@@ -2,15 +2,17 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
     Calendar as CalendarIcon,
     Database,
+    KeyRound,
     LayoutDashboard,
     ListOrdered,
+    LogOut,
     Menu,
     Moon,
     Plus,
     Settings,
     Sun,
 } from 'lucide-react';
-import { api } from './services/api';
+import { api, setUnauthorizedHandler } from './services/api';
 import { fmtMoney, fmtPct, formatDateKey } from './utils/forex';
 import { getExnessRule } from './utils/exness';
 import DashboardView from './components/DashboardView';
@@ -20,11 +22,18 @@ import TradeModal from './components/TradeModal';
 import TradeDetailModal from './components/TradeDetailModal';
 import AccountModal from './components/AccountModal';
 import RiskGuardBanner from './components/RiskGuardBanner';
+import LoginView from './components/LoginView';
+import ProfileModal from './components/ProfileModal';
 
 export default function App() {
     const [theme, setTheme] = useState(() => localStorage.getItem('AbayFx_theme') || 'dark');
     const [view, setView] = useState('dashboard');
     const [sidebarOpen, setSidebarOpen] = useState(false);
+
+    // Auth state
+    const [authChecking, setAuthChecking] = useState(true);
+    const [currentUser, setCurrentUser] = useState(null);
+    const [profileModalOpen, setProfileModalOpen] = useState(false);
 
     // Core server state
     const [accounts, setAccounts] = useState([]);
@@ -89,8 +98,39 @@ export default function App() {
     }, [activeAccountId]);
 
     useEffect(() => {
-        loadBootstrap();
+        setUnauthorizedHandler(() => {
+            setCurrentUser(null);
+            setAccounts([]);
+            setActiveAccountId(null);
+            setDashboardData(null);
+            setCalendarData(null);
+            setTradesList([]);
+        });
+
+        let cancelled = false;
+        (async () => {
+            try {
+                const me = await api.authMe();
+                if (!cancelled && me.authenticated && me.user) {
+                    setCurrentUser(me.user);
+                }
+            } catch (err) {
+                if (!cancelled) {
+                    setBootError(err?.response?.data?.message || err?.message || 'Tidak dapat terhubung ke API Laravel / MySQL.');
+                }
+            } finally {
+                if (!cancelled) setAuthChecking(false);
+            }
+        })();
+
+        return () => { cancelled = true; };
     }, []);
+
+    useEffect(() => {
+        if (currentUser) {
+            loadBootstrap();
+        }
+    }, [currentUser]);
 
     const refreshMainViews = useCallback(async (accIdOverride = null) => {
         const accId = accIdOverride || activeAccountId;
@@ -161,10 +201,26 @@ export default function App() {
             else if (detailTrade) setDetailTrade(null);
             else if (tradeModalState.open) setTradeModalState({ open: false, trade: null, presetDate: null });
             else if (accountModalState.open) setAccountModalState({ open: false, mode: 'edit' });
+            else if (profileModalOpen) setProfileModalOpen(false);
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [overtradeAlertPopup, detailTrade, tradeModalState.open, accountModalState.open]);
+    }, [overtradeAlertPopup, detailTrade, tradeModalState.open, accountModalState.open, profileModalOpen]);
+
+    const handleLogout = async () => {
+        try {
+            await api.logout();
+        } catch {
+            // ignore network error on logout
+        }
+        setCurrentUser(null);
+        setAccounts([]);
+        setActiveAccountId(null);
+        setDashboardData(null);
+        setCalendarData(null);
+        setTradesList([]);
+        showToast('Anda telah keluar.');
+    };
 
     const handleChangeMonth = (delta) => {
         let nextM = calMonth + delta;
@@ -293,6 +349,14 @@ export default function App() {
         trades: 'Riwayat Posisi Close',
     };
 
+    if (authChecking) {
+        return (
+            <div className="auth-page">
+                <div className="auth-loading">Memeriksa sesi login...</div>
+            </div>
+        );
+    }
+
     if (bootError) {
         return (
             <div className="setup-error-card">
@@ -300,10 +364,23 @@ export default function App() {
                 <p style={{ color: 'var(--text-secondary)' }}>{bootError}</p>
                 <p>Pastikan MySQL di <strong>Laragon</strong> sudah menyala dan database <code>journal_trade</code> sudah diimpor:</p>
                 <pre>{`1. Buka Laragon -> klik "Start All"\n2. Impor file: database/journal_trade_mysql.sql (via HeidiSQL / phpMyAdmin)\n   atau jalankan: php artisan migrate --seed\n3. Muat ulang halaman ini.`}</pre>
-                <button className="btn btn-primary mt-12" type="button" onClick={() => loadBootstrap()}>
+                <button className="btn btn-primary mt-12" type="button" onClick={() => window.location.reload()}>
                     Coba Hubungkan Ulang
                 </button>
             </div>
+        );
+    }
+
+    if (!currentUser) {
+        return (
+            <LoginView
+                theme={theme}
+                onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+                onLoginSuccess={(user) => {
+                    setCurrentUser(user);
+                    showToast(`Selamat datang, ${user.name}!`);
+                }}
+            />
         );
     }
 
@@ -403,6 +480,31 @@ export default function App() {
                             </div>
                         </button>
                     )}
+
+                    <div className="user-bar">
+                        <div className="user-bar-info">
+                            <span className="user-bar-name">{currentUser.name}</span>
+                            <span className="user-bar-handle mono">@{currentUser.username || currentUser.email}</span>
+                        </div>
+                        <div className="user-bar-actions">
+                            <button
+                                type="button"
+                                className="icon-btn"
+                                title="Profil & Ganti Password"
+                                onClick={() => setProfileModalOpen(true)}
+                            >
+                                <KeyRound size={14} />
+                            </button>
+                            <button
+                                type="button"
+                                className="icon-btn"
+                                title="Keluar (Logout)"
+                                onClick={handleLogout}
+                            >
+                                <LogOut size={14} />
+                            </button>
+                        </div>
+                    </div>
                 </div>
             </aside>
 
@@ -591,6 +693,19 @@ export default function App() {
                     onSave={handleSaveAccount}
                     onSeedDemo={handleSeedDemo}
                     onWipeTrades={handleWipeTrades}
+                />
+            )}
+
+            {/* Profile & Change Password Modal */}
+            {profileModalOpen && (
+                <ProfileModal
+                    user={currentUser}
+                    onClose={() => setProfileModalOpen(false)}
+                    onUpdated={(updatedUser, msg) => {
+                        setCurrentUser(updatedUser);
+                        setProfileModalOpen(false);
+                        showToast(msg || 'Profil berhasil diperbarui.');
+                    }}
                 />
             )}
 

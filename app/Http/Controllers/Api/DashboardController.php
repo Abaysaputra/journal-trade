@@ -16,9 +16,10 @@ class DashboardController extends Controller
 
     public function show(Request $request): JsonResponse
     {
+        $userId = $request->user()->id;
         $account = $request->filled('account_id')
-            ? TradingAccount::findOrFail($request->integer('account_id'))
-            : TradingAccount::orderBy('id')->firstOrFail();
+            ? TradingAccount::where('user_id', $userId)->findOrFail($request->integer('account_id'))
+            : TradingAccount::where('user_id', $userId)->orderBy('id')->firstOrFail();
 
         $data = $this->analytics->computeDashboard($account, [
             'period' => $request->query('period', 'all'),

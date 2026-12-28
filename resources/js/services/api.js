@@ -1,12 +1,45 @@
 import axios from 'axios';
 
+let currentCsrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+let onUnauthorizedHandler = null;
+
+export function setCsrfToken(token) {
+    if (!token) return;
+    currentCsrfToken = token;
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    if (meta) meta.setAttribute('content', token);
+}
+
+export function setUnauthorizedHandler(fn) {
+    onUnauthorizedHandler = fn;
+}
+
 const http = axios.create({
     baseURL: '/api',
+    withCredentials: true,
     headers: {
         Accept: 'application/json',
         'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
     },
 });
+
+http.interceptors.request.use((config) => {
+    if (currentCsrfToken) {
+        config.headers['X-CSRF-TOKEN'] = currentCsrfToken;
+    }
+    return config;
+});
+
+http.interceptors.response.use(
+    (response) => response,
+    (error) => {
+        if (error?.response?.status === 401 && onUnauthorizedHandler) {
+            onUnauthorizedHandler();
+        }
+        return Promise.reject(error);
+    }
+);
 
 function buildTradeFormData(payload, screenshotFile = null, removeScreenshot = false, methodOverride = null) {
     const fd = new FormData();
@@ -31,6 +64,29 @@ function buildTradeFormData(payload, screenshotFile = null, removeScreenshot = f
 }
 
 export const api = {
+    async authMe() {
+        const { data } = await http.get('/auth/me');
+        if (data.csrf_token) setCsrfToken(data.csrf_token);
+        return data;
+    },
+
+    async login(payload) {
+        const { data } = await http.post('/auth/login', payload);
+        if (data.csrf_token) setCsrfToken(data.csrf_token);
+        return data;
+    },
+
+    async logout() {
+        const { data } = await http.post('/auth/logout');
+        if (data.csrf_token) setCsrfToken(data.csrf_token);
+        return data;
+    },
+
+    async updateProfile(payload) {
+        const { data } = await http.put('/auth/profile', payload);
+        return data;
+    },
+
     async bootstrap() {
         const { data } = await http.get('/bootstrap');
         return data;

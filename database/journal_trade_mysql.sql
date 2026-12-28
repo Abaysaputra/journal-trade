@@ -25,6 +25,7 @@ DROP TABLE IF EXISTS `users`;
 CREATE TABLE `users` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `name` VARCHAR(120) NOT NULL,
+  `username` VARCHAR(60) NULL DEFAULT NULL,
   `email` VARCHAR(191) NOT NULL,
   `email_verified_at` TIMESTAMP NULL DEFAULT NULL,
   `password` VARCHAR(255) NOT NULL,
@@ -32,6 +33,7 @@ CREATE TABLE `users` (
   `created_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  UNIQUE KEY `users_username_unique` (`username`),
   UNIQUE KEY `users_email_unique` (`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -220,8 +222,9 @@ JOIN trading_accounts a ON a.id = d.trading_account_id;
 -- SEED DATA AWAL (Default User, Portfolio, 16 Instrumen Forex & Gold, Setups, Sample Trades)
 -- ============================================================================
 
-INSERT INTO `users` (`id`, `name`, `email`, `password`) VALUES
-(1, 'Trader Lokal', 'trader@AbayFx.local', '$2y$12$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi');
+-- Default login: username = abayfx | email = admin@abayfx.local | password = AbayFx2026!
+INSERT INTO `users` (`id`, `name`, `username`, `email`, `password`) VALUES
+(1, 'AbayFx Trader', 'abayfx', 'admin@abayfx.local', '$2y$12$E3lxJaj5rpwo2O3QqwuTuuxJbyEMRUCTlF4/gTUTb.mLyEhPwUBR2');
 
 INSERT INTO `trading_accounts` (`id`, `user_id`, `name`, `broker`, `account_type`, `currency`, `initial_balance`, `default_commission_per_lot`, `risk_target_percent`, `is_active`) VALUES
 (1, 1, 'Exness Standard — Forex & Gold', 'Exness', 'STANDARD', 'USD', 1000.00, 0.00, 1.00, 1);

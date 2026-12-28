@@ -18,9 +18,10 @@ class CalendarController extends Controller
 
     public function show(Request $request): JsonResponse
     {
+        $userId = $request->user()->id;
         $account = $request->filled('account_id')
-            ? TradingAccount::findOrFail($request->integer('account_id'))
-            : TradingAccount::orderBy('id')->firstOrFail();
+            ? TradingAccount::where('user_id', $userId)->findOrFail($request->integer('account_id'))
+            : TradingAccount::where('user_id', $userId)->orderBy('id')->firstOrFail();
 
         $now = Carbon::now();
         $year = $request->integer('year', $now->year);
@@ -43,9 +44,12 @@ class CalendarController extends Controller
             'lesson_learned' => ['nullable', 'string'],
         ]);
 
+        $account = TradingAccount::where('user_id', $request->user()->id)
+            ->findOrFail($validated['trading_account_id']);
+
         $journal = DailyJournal::updateOrCreate(
             [
-                'trading_account_id' => $validated['trading_account_id'],
+                'trading_account_id' => $account->id,
                 'journal_date' => Carbon::parse($validated['journal_date'])->format('Y-m-d'),
             ],
             [

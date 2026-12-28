@@ -27,9 +27,10 @@ class TradeController extends Controller
 
     public function index(Request $request): JsonResponse
     {
+        $userId = $request->user()->id;
         $account = $request->filled('account_id')
-            ? TradingAccount::findOrFail($request->integer('account_id'))
-            : TradingAccount::orderBy('id')->firstOrFail();
+            ? TradingAccount::where('user_id', $userId)->findOrFail($request->integer('account_id'))
+            : TradingAccount::where('user_id', $userId)->orderBy('id')->firstOrFail();
 
         $ledger = $this->analytics->buildEnrichedLedger($account);
         $filtered = $this->analytics->filterLedger($ledger, [
@@ -49,7 +50,7 @@ class TradeController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $this->validateTrade($request);
-        $account = TradingAccount::findOrFail($validated['trading_account_id']);
+        $account = TradingAccount::where('user_id', $request->user()->id)->findOrFail($validated['trading_account_id']);
         $instrument = $this->resolveInstrument($validated);
         $setupId = $this->resolveSetupId($validated, $account->user_id);
 
@@ -104,8 +105,9 @@ class TradeController extends Controller
 
     public function update(Request $request, Trade $trade): JsonResponse
     {
+        abort_unless($trade->tradingAccount?->user_id === $request->user()->id, 403);
         $validated = $this->validateTrade($request);
-        $account = TradingAccount::findOrFail($validated['trading_account_id']);
+        $account = TradingAccount::where('user_id', $request->user()->id)->findOrFail($validated['trading_account_id']);
         $instrument = $this->resolveInstrument($validated);
         $setupId = $this->resolveSetupId($validated, $account->user_id);
 
@@ -165,8 +167,9 @@ class TradeController extends Controller
         ]);
     }
 
-    public function destroy(Trade $trade): JsonResponse
+    public function destroy(Request $request, Trade $trade): JsonResponse
     {
+        abort_unless($trade->tradingAccount?->user_id === $request->user()->id, 403);
         if ($trade->screenshot_path) {
             Storage::disk('public')->delete($trade->screenshot_path);
         }
@@ -180,9 +183,10 @@ class TradeController extends Controller
 
     public function exportCsv(Request $request): StreamedResponse
     {
+        $userId = $request->user()->id;
         $account = $request->filled('account_id')
-            ? TradingAccount::findOrFail($request->integer('account_id'))
-            : TradingAccount::orderBy('id')->firstOrFail();
+            ? TradingAccount::where('user_id', $userId)->findOrFail($request->integer('account_id'))
+            : TradingAccount::where('user_id', $userId)->orderBy('id')->firstOrFail();
 
         $ledger = $this->analytics->buildEnrichedLedger($account);
         $cur = strtoupper((string) ($account->currency ?: 'USD'));
